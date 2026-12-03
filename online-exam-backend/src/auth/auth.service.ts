@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
 import * as bcrypt from 'bcryptjs';
 import { LoginDto } from './dto/login.dto';
+import { passwordVersion } from './password-version';
 
 @Injectable()
 export class AuthService {
@@ -54,9 +55,10 @@ export class AuthService {
       }
       await this.usersService.replaceInitialPassword(user.id, user.password, next);
       user.must_change_password = false;
+      const updated = await this.usersService.getUserByNisNik(userid);
+      user.password = updated.password;
     }
-    const { password: _, ...safeUser } = user;
-    return safeUser;
+    return user;
   }
 
   /** ===========================
@@ -73,6 +75,7 @@ export class AuthService {
       role: user.role,
       name: user.name,
       is_active: user.is_active,
+      password_version: passwordVersion(user.password),
     };
 
     return {

@@ -1,10 +1,16 @@
 export const roleMenus: Record<string, string[]> = {
-  SISWA: ['dashboard', 'ujian', 'exam_submissions'],
-  GURU: ['dashboard', 'exam', 'subject', 'teacher_exam', 'laporan'],
-  ADMIN: ['dashboard', 'exam', 'subject', 'classes', 'user_management', 'teacher_exam', 'laporan'],
+  SISWA: ['dashboard', 'ujian', 'exam_submissions', 'ganti_password'],
+  GURU: ['dashboard', 'exam', 'subject', 'teacher_exam', 'laporan', 'ganti_password'],
+  ADMIN: ['dashboard', 'exam', 'subject', 'classes', 'user_management', 'teacher_exam', 'laporan', 'ganti_password'],
 };
 
 export const menus = [
+  {
+    name: 'ganti_password',
+    title: 'Ganti Password',
+    icon: 'FaLock',
+    path: '/ganti-password',
+  },
   {
     name: 'dashboard',
     title: 'Dashboard',

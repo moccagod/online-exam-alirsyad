@@ -6,6 +6,7 @@ interface DecodedToken {
   role: string;
   name: string;
   is_active: boolean;
+  password_version: string;
   exp: number;
 }
 
@@ -16,7 +17,7 @@ export function getUserFromToken(): DecodedToken | null {
   try {
     const decoded: DecodedToken = jwtDecode(token);
     const now = Date.now() / 1000;
-    if (decoded.exp < now) {
+    if (decoded.exp < now || !decoded.password_version) {
       localStorage.removeItem('token');
       return null;
     }

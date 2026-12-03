@@ -19,6 +19,7 @@ const Questionnaire = lazy(() => import("./pages/Questionnaire.jsx"));
 import Subject from "./pages/Subject.jsx";
 import Reports from "./pages/Reports.jsx";
 import Classes from "./pages/Classes.jsx";
+import ChangePassword from "./pages/ChangePassword.jsx";
 
 function App() {
   useEffect(() => {
@@ -31,6 +32,7 @@ function App() {
       <Routes>
         <Route path="/" element={<Login />} />
         <Route path="/register" element={<Navigate to="/" replace />} />
+        <Route path="/ganti-password" element={<ProtectedRoute allowedRoles={["SISWA", "GURU", "ADMIN"]}><ChangePassword /></ProtectedRoute>} />
         <Route
           path="/dashboard"
           element={
