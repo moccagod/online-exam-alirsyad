@@ -128,12 +128,12 @@ export class UsersService {
       }
 
       const passwordSource = password || defaultPassword;
-      const hashedPassword = bcrypt.hashSync(String(passwordSource), 10);
 
       const normalizedClassId = class_id ? String(class_id).trim().toUpperCase() : '';
       // classes.id is a code (varchar), while users.class_id is a UUID.
       // Preserve the class display name without writing a code into a UUID column.
-      const className = classNameById.get(normalizedClassId) || normalizedClassId;
+      const fullClassName = classNameById.get(normalizedClassId) || normalizedClassId;
+      const className = fullClassName.length <= 20 ? fullClassName : normalizedClassId;
       if (className.length > 20) {
         errors.push(`Baris ${i + 2}: Kode atau nama kelas maksimal 20 karakter.`);
         continue;
@@ -148,7 +148,7 @@ export class UsersService {
         role: String(role).toUpperCase(),
         class_id: classUuidPattern.test(normalizedClassId) ? normalizedClassId : null,
         class_name: className,
-        password: hashedPassword,
+        password: String(passwordSource),
         description: description ? String(description) : '',
         created_by: createdBy,
         is_active: true,
@@ -159,10 +159,25 @@ export class UsersService {
       throw new BadRequestException(errors.join('\n'));
     }
 
-    // Insert to Supabase in batches of 50
+    // A retry should add the remaining users without failing on rows already imported.
     const batchSize = 50;
+    const existingUserIds = new Set<string>();
     for (let i = 0; i < usersToInsert.length; i += batchSize) {
-      const batch = usersToInsert.slice(i, i + batchSize);
+      const userIds = usersToInsert.slice(i, i + batchSize).map((user) => user.userid);
+      const { data: existing, error } = await this.supabase
+        .from('users')
+        .select('userid')
+        .in('userid', userIds);
+      if (error) throw new InternalServerErrorException('Gagal memeriksa NIS/NIK yang sudah terdaftar.');
+      (existing || []).forEach((user) => existingUserIds.add(String(user.userid)));
+    }
+
+    const newUsers = usersToInsert.filter((user) => !existingUserIds.has(user.userid));
+    newUsers.forEach((user) => {
+      user.password = bcrypt.hashSync(user.password, 10);
+    });
+    for (let i = 0; i < newUsers.length; i += batchSize) {
+      const batch = newUsers.slice(i, i + batchSize);
       const { error } = await this.supabase.from('users').insert(batch);
       if (error) {
         this.logger.error(`Error inserting batch ${i}: ${error.message}`);
@@ -175,9 +190,10 @@ export class UsersService {
 
     return {
       success: true,
-      count: usersToInsert.length,
+      count: newUsers.length,
+      skippedExisting: usersToInsert.length - newUsers.length,
       errors: errors,
-      message: `Berhasil mengimpor ${usersToInsert.length} user.${errors.length > 0 ? ` Terjadi ${errors.length} kesalahan.` : ''}`,
+      message: `Berhasil menambahkan ${newUsers.length} pengguna. ${existingUserIds.size} NIS/NIK sudah terdaftar dan dilewati.${errors.length > 0 ? ` ${errors.length} baris lainnya perlu diperbaiki: ${errors.slice(0, 3).join(' ')}` : ''}`,
     };
   }
 
