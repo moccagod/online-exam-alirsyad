@@ -28,6 +28,11 @@ import { FileInterceptor } from '@nestjs/platform-express';
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
+  @Put('me/password')
+  changeOwnPassword(@Req() req: Request, @Body() body: { current_password?: string; new_password?: string }) {
+    return this.usersService.changeOwnPassword((req as any).user.sub, body?.current_password, body?.new_password);
+  }
+
   private normalizePasswordInput(value: unknown): string {
     if (value === null || value === undefined) return '';
     return String(value).trim();

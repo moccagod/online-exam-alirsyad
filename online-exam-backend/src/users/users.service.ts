@@ -283,6 +283,40 @@ export class UsersService {
   }
 
   // USER BY ID
+  async getCredentialsById(id: string) {
+    const { data, error } = await this.supabase
+      .from('users')
+      .select('id,userid,name,role,is_active,password')
+      .eq('id', id)
+      .is('deleted_at', null)
+      .maybeSingle();
+    if (error) throw new InternalServerErrorException(error.message);
+    return data;
+  }
+
+  async changeOwnPassword(id: string, currentPassword: unknown, newPassword: unknown) {
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+      throw new BadRequestException('Password saat ini dan password baru wajib diisi.');
+    }
+    const current = currentPassword.trim();
+    const next = newPassword.trim();
+    if (!current || next.length < 8 || Buffer.byteLength(next, 'utf8') > 72 || next === current) {
+      throw new BadRequestException('Gunakan kata sandi baru minimal 8 karakter, maksimal 72 byte, dan berbeda dari kata sandi saat ini.');
+    }
+    const user = await this.getCredentialsById(id);
+    if (!user?.is_active) throw new ForbiddenException('Akun tidak aktif.');
+    if (!await bcrypt.compare(current, user.password)) {
+      throw new BadRequestException('Kata sandi saat ini salah.');
+    }
+    const { data, error } = await this.supabase.from('users')
+      .update({ password: await bcrypt.hash(next, 10), updated_at: new Date(), updated_by: id })
+      .eq('id', id).eq('password', user.password).is('deleted_at', null)
+      .select('id').maybeSingle();
+    if (error) throw new InternalServerErrorException(error.message);
+    if (!data) throw new BadRequestException('Password berubah di sesi lain. Silakan login kembali.');
+    return { message: 'Password berhasil diubah. Silakan login kembali.' };
+  }
+
   async getUserById(id: string | number) {
     const { data } = await this.supabase
       .from('users')
