@@ -61,10 +61,18 @@ export class UsersService {
 
   // BULK UPLOAD USERS
   async bulkUploadUsers(fileBuffer: Buffer, createdBy: string) {
-    const workbook = XLSX.read(fileBuffer, { type: 'buffer' });
+    let workbook: XLSX.WorkBook;
+    try {
+      workbook = XLSX.read(fileBuffer, { type: 'buffer' });
+    } catch {
+      throw new BadRequestException('File Excel tidak dapat dibaca. Gunakan template .xlsx atau .xls yang valid.');
+    }
     const sheetName = workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];
-    const data: any[] = XLSX.utils.sheet_to_json(sheet);
+    if (!sheet) {
+      throw new BadRequestException('File Excel tidak memiliki sheet data pengguna.');
+    }
+    const data: any[] = XLSX.utils.sheet_to_json(sheet, { raw: false });
 
     if (data.length === 0) {
       throw new BadRequestException('File Excel kosong atau format tidak valid.');
@@ -122,7 +130,14 @@ export class UsersService {
       const passwordSource = password || defaultPassword;
       const hashedPassword = bcrypt.hashSync(String(passwordSource), 10);
 
-      const normalizedClassId = class_id ? String(class_id).trim().toUpperCase() : null;
+      const normalizedClassId = class_id ? String(class_id).trim().toUpperCase() : '';
+      // classes.id is a code (varchar), while users.class_id is a UUID.
+      // Preserve the class display name without writing a code into a UUID column.
+      const className = classNameById.get(normalizedClassId) || normalizedClassId;
+      if (className.length > 20) {
+        errors.push(`Baris ${i + 2}: Kode atau nama kelas maksimal 20 karakter.`);
+        continue;
+      }
 
       usersToInsert.push({
         id: randomUUID(),
@@ -131,8 +146,8 @@ export class UsersService {
         nisn: nisn ? String(nisn) : '',
         gender: gender ? String(gender).toUpperCase() : 'L',
         role: String(role).toUpperCase(),
-        class_id: normalizedClassId,
-        class_name: normalizedClassId ? (classNameById.get(normalizedClassId) || normalizedClassId) : '',
+        class_id: classUuidPattern.test(normalizedClassId) ? normalizedClassId : null,
+        class_name: className,
         password: hashedPassword,
         description: description ? String(description) : '',
         created_by: createdBy,
@@ -151,6 +166,9 @@ export class UsersService {
       const { error } = await this.supabase.from('users').insert(batch);
       if (error) {
         this.logger.error(`Error inserting batch ${i}: ${error.message}`);
+        if (error.code === '23505' && (error.message.includes('UQ_users_userid') || error.details?.includes('(userid)='))) {
+          throw new BadRequestException('Ada NIS/NIK dalam file yang sudah terdaftar. Periksa data pengguna sebelum mengimpor ulang.');
+        }
         throw new InternalServerErrorException(`Gagal mengimpor batch ${i}: ${error.message}`);
       }
     }
