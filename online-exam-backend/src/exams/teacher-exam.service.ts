@@ -12,6 +12,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { ExamSubmission } from './entities/exam-submission.entity';
 import { Exam } from './entities/exam.entity';
 import { Questionnaire } from 'src/questionnaires/entities/questionnaire.entity';
+import * as XLSX from 'xlsx';
 
 @Injectable()
 export class TeacherExamsService {
@@ -66,10 +67,57 @@ export class TeacherExamsService {
     return Math.max(0, Math.min(100, Math.round(score)));
   }
 
-  private normalizeScoreWeight(value: unknown, fallback: number) {
-    const weight = Number(value);
-    if (!Number.isFinite(weight)) return fallback;
-    return Math.max(0, Math.min(100, Math.round(weight)));
+  private getAggregateEssayScore(answersValue: unknown, questions: any[]) {
+    const essayIds = (questions || [])
+      .filter((question) => question.type !== 'multiple_choice')
+      .map((question) => String(question.id));
+    if (!essayIds.length) return null;
+
+    const answers = this.normalizeAnswers(answersValue);
+    const aggregate = answers.find(
+      (answer) => String(answer?.question_id) === '__essay_score__',
+    );
+    const aggregateScore = this.clampScore(aggregate?.answer);
+    if (aggregateScore !== null) return aggregateScore;
+
+    const scores = essayIds.map((questionId) => {
+      const answer = answers.find(
+        (item) => String(item?.question_id) === questionId,
+      );
+      if (!String(answer?.answer ?? '').trim()) return 0;
+      return this.clampScore(answer?.essay_score);
+    });
+    if (scores.some((score) => score === null)) return null;
+    return Math.round(
+      scores.reduce<number>((sum, score) => sum + Number(score), 0) /
+        scores.length,
+    );
+  }
+
+  private buildScoreRow(submission: any, exam: any, questions: any[], student: any) {
+    const hasEssay = questions.some(
+      (question) => question.type !== 'multiple_choice',
+    );
+    const multipleChoiceScore = this.getMultipleChoicePreviewScore(
+      submission.answers,
+      questions,
+    );
+    const essayScore = this.getAggregateEssayScore(submission.answers, questions);
+    const pgOnly = Number(exam?.essay_weight ?? 50) === 0;
+    const essayPending =
+      hasEssay && !pgOnly && (submission.score === null || submission.score === undefined);
+
+    return {
+      ...submission,
+      exam,
+      student,
+      multiple_choice_score: multipleChoiceScore,
+      essay_score: essayScore,
+      score_mode: pgOnly ? 'pg_only' : 'weighted',
+      score_status: essayPending ? 'essay_pending' : 'scored',
+      is_multiple_choice_only_score: pgOnly,
+      essay_pending: essayPending,
+    };
   }
 
   private getMultipleChoicePreviewScore(answersValue: unknown, questions: any[]) {
@@ -86,16 +134,6 @@ export class TeacherExamsService {
     }).length;
 
     return Math.round((correctCount / multipleChoiceIds.length) * 100);
-  }
-
-  private getWeightedMultipleChoicePreviewScore(
-    answersValue: unknown,
-    questions: any[],
-    multipleChoiceWeight: unknown,
-  ) {
-    const rawScore = this.getMultipleChoicePreviewScore(answersValue, questions);
-    if (rawScore === null) return null;
-    return Math.round((rawScore * this.normalizeScoreWeight(multipleChoiceWeight, 50)) / 100);
   }
 
   private sortRows(rows: any[], sort: string, order: 'asc' | 'desc') {
@@ -289,8 +327,6 @@ export class TeacherExamsService {
 
       if (questionError) throw new InternalServerErrorException(questionError.message);
 
-      const hasEssay = (questions || []).some((question) => question.type !== 'multiple_choice');
-
       const studentIds = submissions.map(s => s.student_id);
       const { data: students, error: stuError } = await this.supabase
         .from('users')
@@ -300,16 +336,14 @@ export class TeacherExamsService {
       if (stuError) throw new InternalServerErrorException(stuError.message);
 
       // 3️⃣ Gabungkan submissions dengan student
-      let combined = submissions.map(sub => ({
-        ...sub,
-        exam,
-        student: students.find(s => s.id === sub.student_id) || null,
-        multiple_choice_score: hasEssay
-          ? this.getWeightedMultipleChoicePreviewScore(sub.answers, questions || [], exam?.multiple_choice_weight)
-          : this.getMultipleChoicePreviewScore(sub.answers, questions || []),
-        is_multiple_choice_only_score: sub.score === null || sub.score === undefined,
-        essay_pending: hasEssay && (sub.score === null || sub.score === undefined),
-      }));
+      let combined = submissions.map((sub) =>
+        this.buildScoreRow(
+          sub,
+          exam,
+          questions || [],
+          students.find((student) => student.id === sub.student_id) || null,
+        ),
+      );
 
       // 4️⃣ Filter berdasarkan nama student / userid jika ada search
       if (search.trim()) {
@@ -348,6 +382,236 @@ export class TeacherExamsService {
       if (err instanceof HttpException) throw err;
       throw new InternalServerErrorException(err.message);
     }
+  }
+
+  private async getScoreWorkbookData(examId: string, user?: any) {
+    const currentExam = await this.assertTeacherCanAccessExam(examId, user);
+    const weights = await gradingWeights(this.supabase, examId);
+    const exam = {
+      ...currentExam,
+      multiple_choice_weight: weights.mc_weight,
+      essay_weight: weights.essay_weight,
+    };
+    const [submissionResult, questionResult] = await Promise.all([
+      this.supabase
+        .from('exam_submissions')
+        .select('*')
+        .eq('exam_id', examId),
+      this.supabase
+        .from('exam_version_questions')
+        .select('id, type, answer')
+        .eq('exam_id', examId)
+        .is('deleted_at', null),
+    ]);
+    if (submissionResult.error)
+      throw new InternalServerErrorException(submissionResult.error.message);
+    if (questionResult.error)
+      throw new InternalServerErrorException(questionResult.error.message);
+
+    const submissions = submissionResult.data || [];
+    const studentIds = [...new Set(submissions.map((item) => item.student_id))];
+    let students: any[] = [];
+    if (studentIds.length) {
+      const studentResult = await this.supabase
+        .from('users')
+        .select('id, userid, name')
+        .in('id', studentIds);
+      if (studentResult.error)
+        throw new InternalServerErrorException(studentResult.error.message);
+      students = studentResult.data || [];
+    }
+
+    const questions = questionResult.data || [];
+    const rows = submissions
+      .map((submission) =>
+        this.buildScoreRow(
+          submission,
+          exam,
+          questions,
+          students.find((student) => student.id === submission.student_id) || null,
+        ),
+      )
+      .sort((left, right) =>
+        String(left.student?.userid || '').localeCompare(
+          String(right.student?.userid || ''),
+          'id',
+          { numeric: true, sensitivity: 'base' },
+        ),
+      );
+    return { exam, questions, rows };
+  }
+
+  async exportStudentScores(examId: string, user?: any) {
+    const { exam, rows } = await this.getScoreWorkbookData(examId, user);
+    const data = rows.map((row) => ({
+      'ID Submission': row.id,
+      NIS: String(row.student?.userid || ''),
+      Nama: row.student?.name || '',
+      'Nilai PG': row.multiple_choice_score ?? '',
+      'Nilai Essay': row.essay_score ?? '',
+      'Nilai Akhir': row.score ?? '',
+      Status: row.essay_pending
+        ? 'Essay belum dinilai'
+        : row.score_mode === 'pg_only'
+          ? 'PG 100%'
+          : 'Selesai',
+    }));
+    const scoreSheet = XLSX.utils.json_to_sheet(data.length ? data : [{
+      'ID Submission': '', NIS: '', Nama: '', 'Nilai PG': '',
+      'Nilai Essay': '', 'Nilai Akhir': '', Status: 'Belum ada submission',
+    }]);
+    scoreSheet['!cols'] = [38, 18, 32, 14, 16, 16, 24].map((wch) => ({ wch }));
+    const guideSheet = XLSX.utils.aoa_to_sheet([
+      [`Impor nilai essay — ${exam.title}`],
+      ['Isi hanya kolom Nilai Essay dengan bilangan bulat 0 sampai 100.'],
+      ['Kolom lain dipakai untuk pencocokan dan akan dihitung ulang oleh sistem.'],
+      ['Baris dengan Nilai Essay kosong akan dilewati.'],
+      ['Jangan mengubah ID Submission atau NIS.'],
+    ]);
+    guideSheet['!cols'] = [{ wch: 100 }];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, scoreSheet, 'Nilai');
+    XLSX.utils.book_append_sheet(workbook, guideSheet, 'Petunjuk');
+    return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  }
+
+  async importStudentScores(
+    examId: string,
+    user: any,
+    file: Buffer,
+    save: boolean,
+  ) {
+    const { exam, questions, rows: submissions } =
+      await this.getScoreWorkbookData(examId, user);
+    const errors: string[] = [];
+    const essayQuestions = questions.filter(
+      (question) => question.type !== 'multiple_choice',
+    );
+    if (!essayQuestions.length) errors.push('Ujian ini tidak memiliki soal essay.');
+
+    let workbook: XLSX.WorkBook;
+    try {
+      workbook = XLSX.read(file, { type: 'buffer' });
+    } catch {
+      throw new BadRequestException('Berkas Excel tidak dapat dibaca.');
+    }
+    const sheet = workbook.Sheets.Nilai || workbook.Sheets[workbook.SheetNames[0]];
+    if (!sheet) throw new BadRequestException('Lembar Nilai tidak ditemukan.');
+    const inputRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+      defval: '',
+      raw: true,
+    });
+    const readCell = (row: Record<string, unknown>, name: string) => {
+      const key = Object.keys(row).find(
+        (item) => item.trim().toLowerCase() === name.toLowerCase(),
+      );
+      return key ? row[key] : undefined;
+    };
+    if (inputRows.length) {
+      const keys = Object.keys(inputRows[0]).map((key) => key.trim().toLowerCase());
+      if (!keys.includes('nis') || !keys.includes('nilai essay')) {
+        errors.push('Kolom NIS dan Nilai Essay wajib tersedia.');
+      }
+    } else {
+      errors.push('Lembar Nilai kosong.');
+    }
+
+    const seen = new Set<string>();
+    const changes: any[] = [];
+    const previewRows: any[] = [];
+    inputRows.forEach((input, index) => {
+      const excelRow = index + 2;
+      const rawScore = readCell(input, 'Nilai Essay');
+      if (rawScore === '' || rawScore === null || rawScore === undefined) return;
+      const score = Number(rawScore);
+      if (!Number.isInteger(score) || score < 0 || score > 100) {
+        errors.push(`Baris ${excelRow}: Nilai Essay harus bilangan bulat 0–100.`);
+        return;
+      }
+
+      const submissionId = String(readCell(input, 'ID Submission') ?? '').trim();
+      const userid = String(readCell(input, 'NIS') ?? '').trim();
+      const submission = submissionId
+        ? submissions.find((item) => String(item.id) === submissionId)
+        : submissions.find(
+            (item) => String(item.student?.userid ?? '').trim() === userid,
+          );
+      if (!submission) {
+        errors.push(`Baris ${excelRow}: submission/NIS tidak ditemukan pada ujian ini.`);
+        return;
+      }
+      if (userid && String(submission.student?.userid ?? '').trim() !== userid) {
+        errors.push(`Baris ${excelRow}: ID Submission dan NIS tidak cocok.`);
+        return;
+      }
+      if (seen.has(String(submission.id))) {
+        errors.push(`Baris ${excelRow}: siswa yang sama muncul lebih dari sekali.`);
+        return;
+      }
+      seen.add(String(submission.id));
+
+      const currentAnswers = this.normalizeAnswers(submission.answers);
+      const answersWithAggregate = [
+        ...currentAnswers.filter(
+          (answer) => String(answer?.question_id) !== '__essay_score__',
+        ),
+        {
+          question_id: '__essay_score__',
+          answer: String(score),
+          is_correct: null,
+        },
+      ];
+      const calculated = grade(
+        questions,
+        answersWithAggregate,
+        {
+          mc_weight: Number(exam.multiple_choice_weight ?? 100),
+          essay_weight: Number(exam.essay_weight ?? 0),
+        },
+        true,
+      );
+      const oldEssayScore = this.getAggregateEssayScore(
+        submission.answers,
+        questions,
+      );
+      previewRows.push({
+        row: excelRow,
+        submission_id: submission.id,
+        userid: submission.student?.userid,
+        name: submission.student?.name,
+        old_essay_score: oldEssayScore,
+        new_essay_score: score,
+        old_final_score: submission.score,
+        new_final_score: calculated.totalScore,
+      });
+      changes.push({
+        id: submission.id,
+        old_answers: submission.answers,
+        old_score: submission.score,
+        answers: calculated.scoredAnswers,
+        score: calculated.totalScore,
+      });
+    });
+    if (!previewRows.length && !errors.length)
+      errors.push('Tidak ada Nilai Essay yang akan diimpor.');
+
+    if (save) {
+      if (errors.length) {
+        throw new BadRequestException(errors.join(' '));
+      }
+      const { error } = await this.supabase.rpc('exam_import_essay_scores', {
+        p_exam: examId,
+        p_operator: user?.sub,
+        p_changes: changes,
+      });
+      if (error) throw new BadRequestException(error.message);
+    }
+    return {
+      rows: previewRows,
+      errors,
+      saved: save && !errors.length,
+      mode: Number(exam.essay_weight ?? 0) === 0 ? 'pg_only' : 'weighted',
+    };
   }
 
   /**
@@ -531,14 +795,16 @@ export class TeacherExamsService {
         }
       }
 
-      const updatedAnswers = existingAnswers.map(a => {
+      const updatedAnswers = existingAnswers
+        .filter((answer) => String(answer?.question_id) !== '__essay_score__')
+        .map(a => {
         const questionId = String(a.question_id);
         return {
           ...a,
           ...(scoreByQuestionId.has(questionId) ? { is_correct: scoreByQuestionId.get(questionId) } : {}),
           ...(essayScoreByQuestionId.has(questionId) ? { essay_score: essayScoreByQuestionId.get(questionId) } : {}),
         };
-      });
+        });
       const existingQuestionIds = new Set(existingAnswers.map((answer) => String(answer.question_id)));
 
       for (const [questionId, isCorrect] of scoreByQuestionId.entries()) {

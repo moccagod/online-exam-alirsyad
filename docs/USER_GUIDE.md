@@ -234,12 +234,21 @@ Tambahan khusus guru:
 Sistem menghitung nilai otomatis:
 
 - Jika hanya soal **multiple choice**: nilai berdasarkan proporsi benar × 100.
-- Jika hanya **essay**: nilai berdasarkan proporsi benar × 100.
-- Jika campuran: bobot default
-  - Multiple choice = **60%**
-  - Essay = **40%**
+- Ujian baru secara default memakai mode **PG 100%**. Soal essay tetap dapat dijawab dan dinilai, tetapi tidak mengubah nilai akhir.
+- Guru dapat memilih mode berbobot **70:30**, **60:40**, atau **50:50**. Pada mode ini nilai akhir belum tersedia selama jawaban essay yang terisi belum dinilai; essay kosong otomatis bernilai 0.
+- Bobot ujian lama tetap dipertahankan dan bobot sesi dikunci ketika ujian dibuka.
 
 Nilai akhir dibulatkan ke bilangan bulat.
+
+### E. Unduh dan unggah nilai essay
+
+1. Buka **Daftar Siswa** pada ujian yang akan dinilai.
+2. Klik **Unduh nilai** untuk memperoleh seluruh submission dalam berkas `.xlsx`.
+3. Isi kolom **Nilai Essay** dengan bilangan bulat 0 sampai 100. Jangan mengubah ID Submission atau NIS.
+4. Klik **Unggah nilai essay**, pilih berkas, lalu periksa pratinjau nilai lama, nilai baru, dan nilai akhir.
+5. Klik **Simpan nilai**. Semua baris disimpan bersama; jika satu baris tidak valid, tidak ada perubahan yang diterapkan.
+
+Pada mode PG 100%, nilai essay tersimpan sebagai arsip penilaian tetapi nilai akhir tetap berasal dari PG.
 
 ---
 
@@ -266,9 +275,7 @@ Nilai akhir dibulatkan ke bilangan bulat.
 2. Klik **Mulai Ujian Sekarang**.
 3. Sistem akan:
    - Membuat sesi ujian.
-   - Meminta izin kamera + mikrofon.
    - Masuk mode fullscreen.
-   - Memulai perekaman video pengawasan.
 
 ## 6.4 Saat ujian berlangsung
 
@@ -284,9 +291,8 @@ Sistem memberi peringatan jika:
 
 - Keluar fullscreen.
 - Berpindah tab.
-- Browser kehilangan fokus.
 
-Pelanggaran ini dicatat ke sesi ujian.
+Kejadian ini dicatat ke sesi ujian untuk ditinjau pengawas dan tidak otomatis mengunci ujian.
 
 ## 6.5 Mengirim jawaban
 
@@ -295,7 +301,6 @@ Pelanggaran ini dicatat ke sesi ujian.
 3. Sistem akan:
    - Menyimpan jawaban ke server.
    - Menyelesaikan sesi ujian.
-   - Menghentikan rekaman video.
    - Keluar fullscreen.
 4. Muncul notifikasi sukses.
 5. Siswa diarahkan kembali ke daftar ujian.

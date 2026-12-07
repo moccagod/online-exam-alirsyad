@@ -113,7 +113,7 @@ export class ExamService {
   private normalizeScoreWeights(
     multipleChoiceWeight?: unknown,
     essayWeight?: unknown,
-    fallback = { multiple_choice_weight: 50, essay_weight: 50 },
+    fallback = { multiple_choice_weight: 100, essay_weight: 0 },
   ) {
     const mcWeight = Number(multipleChoiceWeight);
     const esWeight = Number(essayWeight);

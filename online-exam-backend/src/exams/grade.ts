@@ -30,6 +30,14 @@ export function grade(
   preserveTeacherMarks = false,
 ) {
   const byId = new Map(answers.map((a) => [String(a.question_id), a]));
+  const aggregateEssayEntry = byId.get('__essay_score__');
+  const aggregateEssayScore = Number(aggregateEssayEntry?.answer);
+  const hasAggregateEssayScore =
+    aggregateEssayEntry != null &&
+    aggregateEssayEntry.answer !== '' &&
+    Number.isFinite(aggregateEssayScore) &&
+    aggregateEssayScore >= 0 &&
+    aggregateEssayScore <= 100;
   let correct = 0,
     mc = 0,
     essays = 0,
@@ -70,15 +78,33 @@ export function grade(
     };
   });
   const pg = mc ? (correct * 100) / mc : 0;
-  const es = essays ? essayTotal / essays : 0;
+  const es = hasAggregateEssayScore
+    ? aggregateEssayScore
+    : essays
+      ? essayTotal / essays
+      : 0;
   const total =
     mc && essays
       ? (pg * weights.mc_weight + es * weights.essay_weight) / 100
       : mc
         ? pg
         : es;
+  const essayAffectsFinalScore = essays > 0 && weights.essay_weight > 0;
   return {
-    scoredAnswers,
-    totalScore: pending || !questions.length ? null : Math.round(total),
+    scoredAnswers: hasAggregateEssayScore
+      ? [
+          ...scoredAnswers,
+          {
+            question_id: '__essay_score__',
+            answer: String(Math.round(aggregateEssayScore)),
+            is_correct: null,
+          },
+        ]
+      : scoredAnswers,
+    totalScore:
+      !questions.length ||
+      (essayAffectsFinalScore && pending && !hasAggregateEssayScore)
+        ? null
+        : Math.round(total),
   };
 }

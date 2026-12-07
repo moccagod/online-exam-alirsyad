@@ -128,7 +128,7 @@ const TeacherExamScoring = () => {
     try {
       setSaving(true);
 
-      if (scoreSummary.essayQuestions.length > 0 && scoreSummary.essayQuestionScores.some((score) => score === null)) {
+      if (scoreSummary.essayWeight > 0 && scoreSummary.essayQuestions.length > 0 && scoreSummary.essayQuestionScores.some((score) => score === null)) {
         MySwal.fire("Nilai essay belum lengkap", "Isi nilai setiap jawaban essay dengan angka 0 sampai 100.", "warning");
         return;
       }

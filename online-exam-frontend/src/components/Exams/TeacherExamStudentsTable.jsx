@@ -60,7 +60,7 @@ const TeacherExamStudentsTable = ({ data, searchParams, setSearchParams, onRefre
             {submission.multiple_choice_score}
           </span>
           <span className="px-2 py-0.5 rounded text-[9px] font-bold border bg-blue-50 text-blue-700 border-blue-100">
-            PG berbobot
+            Nilai PG sementara
           </span>
           {submission.essay_pending && (
             <span className="px-2 py-0.5 rounded text-[9px] font-bold border bg-slate-50 text-slate-500 border-slate-100">
@@ -138,7 +138,9 @@ const TeacherExamStudentsTable = ({ data, searchParams, setSearchParams, onRefre
               >
                 Tanggal Submit {renderSortIndicator("submitted_at")}
               </th>
-              <th className="px-4 py-3 text-center border-b">Nilai</th>
+              <th className="px-4 py-3 text-center border-b">Nilai PG</th>
+              <th className="px-4 py-3 text-center border-b">Nilai Essay</th>
+              <th className="px-4 py-3 text-center border-b">Nilai Akhir</th>
               <th className="px-4 py-3 text-center border-b">Aksi</th>
             </tr>
           </thead>
@@ -160,6 +162,12 @@ const TeacherExamStudentsTable = ({ data, searchParams, setSearchParams, onRefre
                     {formatDateOnly(submission.created_at)}
                   </td>
                   <td className="px-4 py-4 text-center">
+                    {submission.multiple_choice_score ?? "-"}
+                  </td>
+                  <td className="px-4 py-4 text-center">
+                    {submission.essay_score ?? "-"}
+                  </td>
+                  <td className="px-4 py-4 text-center">
                     {renderScore(submission)}
                   </td>
                   <td className="px-4 py-4 text-center">
@@ -175,7 +183,7 @@ const TeacherExamStudentsTable = ({ data, searchParams, setSearchParams, onRefre
             ) : (
               <tr>
                 <td
-                  colSpan="6"
+                  colSpan="8"
                   className="px-4 py-12 text-center text-slate-400 italic bg-slate-50/30"
                 >
                   Belum ada siswa yang mengerjakan ujian ini
@@ -220,16 +228,18 @@ const TeacherExamStudentsTable = ({ data, searchParams, setSearchParams, onRefre
                   <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Selesai</span>
                 </div>
                 <div>
-                  <p className="text-[9px] uppercase tracking-widest text-slate-400 font-bold mb-1">Nilai Akhir</p>
-                  <p className="text-xs font-bold">
-                    {renderScore(submission, true)}
-                  </p>
+                  <p className="text-[9px] uppercase tracking-widest text-slate-400 font-bold mb-1">PG / Essay</p>
+                  <p className="text-xs font-bold">{submission.multiple_choice_score ?? "-"} / {submission.essay_score ?? "-"}</p>
                 </div>
                 <div>
                   <p className="text-[9px] uppercase tracking-widest text-slate-400 font-bold mb-1">Diserahkan</p>
                   <p className="text-xs text-slate-500 font-medium">{formatDateOnly(submission.created_at)}</p>
                 </div>
-                <div className="flex items-end justify-end">
+                <div>
+                  <p className="text-[9px] uppercase tracking-widest text-slate-400 font-bold mb-1">Nilai Akhir</p>
+                  <div className="text-xs font-bold">{renderScore(submission, true)}</div>
+                </div>
+                <div className="col-span-2 flex items-end justify-end">
                    <button 
                     onClick={() => handleGrade(submission.id)}
                     className="text-[10px] font-bold text-emerald-600 hover:text-emerald-700 flex items-center gap-1 bg-emerald-50 px-3 py-1.5 rounded-lg transition-colors"

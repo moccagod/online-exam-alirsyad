@@ -69,7 +69,7 @@ const Login = () => {
           <img src="/img/logo.png" alt="Logo SMK Al Irsyad" className="w-28 h-20 object-contain mb-8" />
           <h1 className="text-5xl font-black tracking-tight leading-tight mb-6">
             SMK AL IRSYAD <br />
-            <span className="text-emerald-400">CBT</span>
+            <span className="text-emerald-400">Computer Based Test</span>
           </h1>
           <p className="text-xl text-slate-300 leading-relaxed font-medium">
             Platform asesmen modern untuk mendukung kemajuan akademik siswa secara transparan dan efisien.

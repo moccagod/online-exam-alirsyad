@@ -28,14 +28,15 @@ const initialExamForm = {
   type: "Reguler",
   date: "",
   duration: 0,
-  multiple_choice_weight: 50,
-  essay_weight: 50,
+  multiple_choice_weight: 100,
+  essay_weight: 0,
   teacher_id: "",
   class_ids: [],
   package_exam_id: "",
   category_id: "",
 };
 const scoreWeightOptions = [
+  { label: "100:0", multipleChoice: 100, essay: 0 },
   { label: "70:30", multipleChoice: 70, essay: 30 },
   { label: "60:40", multipleChoice: 60, essay: 40 },
   { label: "50:50", multipleChoice: 50, essay: 50 },
@@ -139,7 +140,7 @@ const Exam = () => {
   };
 
   const handleScoreWeightChange = (value) => {
-    const option = scoreWeightOptions.find((item) => item.label === value) || scoreWeightOptions[2];
+    const option = scoreWeightOptions.find((item) => item.label === value) || scoreWeightOptions[0];
     setFormData((prev) => ({
       ...prev,
       multiple_choice_weight: option.multipleChoice,
@@ -256,8 +257,8 @@ const Exam = () => {
           type: exam.type,
           date: exam.date,
           duration: exam.duration,
-          multiple_choice_weight: Number(exam.multiple_choice_weight ?? 50),
-          essay_weight: Number(exam.essay_weight ?? 50),
+          multiple_choice_weight: Number(exam.multiple_choice_weight ?? 100),
+          essay_weight: Number(exam.essay_weight ?? 0),
           teacher_id: exam.assigned_teacher_id || "",
           class_ids: (exam.target_classes || []).map((target) => target.class_id),
           package_exam_id: exam.package_exam_id || "",
@@ -526,7 +527,7 @@ const Exam = () => {
                         >
                           {scoreWeightOptions.map((option) => (
                             <option key={option.label} value={option.label}>
-                              {option.label}
+                              {option.label === "100:0" ? "PG 100% (essay tidak memengaruhi)" : option.label}
                             </option>
                           ))}
                         </select>

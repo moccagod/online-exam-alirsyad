@@ -10,7 +10,14 @@ import {
   Delete,
   Body,
   Req,
+  Res,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+  BadRequestException,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { AuthGuard } from '@nestjs/passport';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { Role } from 'src/common/enums/role.enum';
@@ -108,6 +115,43 @@ export class TeacherExamsController {
       if (err instanceof HttpException) throw err;
       throw new InternalServerErrorException(err.message);
     }
+  }
+
+  @Get(':examId/students/export')
+  async exportStudentScores(
+    @Param('examId') examId: string,
+    @Req() req: any,
+    @Res() response: Response,
+  ) {
+    const file = await this.teacherExamService.exportStudentScores(examId, req.user);
+    response.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename="nilai-ujian-${examId}.xlsx"`,
+    );
+    response.send(file);
+  }
+
+  @Post(':examId/students/import')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 } }))
+  async importStudentScores(
+    @Param('examId') examId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Query('save') save: string,
+    @Req() req: any,
+  ) {
+    if (!file?.originalname.toLowerCase().endsWith('.xlsx')) {
+      throw new BadRequestException('Pilih berkas Excel dengan ekstensi .xlsx.');
+    }
+    return this.teacherExamService.importStudentScores(
+      examId,
+      req.user,
+      file.buffer,
+      save === '1',
+    );
   }
 
   /**

@@ -28,6 +28,7 @@ const uuid = require('crypto').randomUUID;
   await migration('1795000000000-ExamAccounts');
   await migration('1795000001000-ExamDelivery');
   await migration('1795000004000-ReviewExamViolations');
+  await migration('1796000000000-ImportEssayScores');
   const teacher = uuid(),
     course = uuid(),
     otherCourse = uuid(),
@@ -169,6 +170,58 @@ const uuid = require('crypto').randomUUID;
   assert.equal(
     (await query('select new_score from exam_score_history'))[0].new_score,
     22,
+  );
+  const importTarget = (
+    await query('select answers, score from exam_submissions where id=$1', [
+      receipts[0].id,
+    ])
+  )[0];
+  const importedAnswers = [
+    ...importTarget.answers,
+    { question_id: '__essay_score__', answer: '80', is_correct: null },
+  ];
+  await query('select exam_import_essay_scores($1,$2,$3)', [
+    exam,
+    teacher,
+    JSON.stringify([
+      {
+        id: receipts[0].id,
+        old_answers: importTarget.answers,
+        old_score: 22,
+        answers: importedAnswers,
+        score: 88,
+      },
+    ]),
+  ]);
+  assert.equal(
+    (await query('select score from exam_submissions where id=$1', [receipts[0].id]))[0].score,
+    88,
+  );
+  await assert.rejects(
+    query('select exam_import_essay_scores($1,$2,$3)', [
+      exam,
+      teacher,
+      JSON.stringify([
+        {
+          id: receipts[0].id,
+          old_answers: importedAnswers,
+          old_score: 88,
+          answers: importedAnswers,
+          score: 77,
+        },
+        {
+          id: uuid(),
+          old_answers: [],
+          old_score: null,
+          answers: [],
+          score: 10,
+        },
+      ]),
+    ]),
+  );
+  assert.equal(
+    (await query('select score from exam_submissions where id=$1', [receipts[0].id]))[0].score,
+    88,
   );
   const { grade } = require(__dirname + '/../dist/src/exams/grade');
   const qs = Array.from({ length: 45 }, (_, id) => ({
