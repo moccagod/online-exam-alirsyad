@@ -1,4 +1,6 @@
 import { createHash } from 'crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, InternalServerErrorException } from '@nestjs/common';
@@ -10,6 +12,11 @@ import { UpdateQuestionnaireDto } from './dto/update-questionnaire.dto';
 @Injectable()
 export class QuestionnaireService {
   constructor(private readonly supabase: SupabaseClient) {}
+
+  private imagePath(path: string): string {
+    if (!/^[a-f0-9]{32}\/[2-7]-[a-f0-9]{24}\.(png|jpeg)$/.test(path)) throw new BadRequestException('Path gambar tidak valid');
+    return join(resolve(process.env.EXAM_IMAGE_DIR!), path);
+  }
 
   private normalizeIndex(value: unknown): number {
     const parsed = Number.parseInt(String(value ?? ''), 10);
@@ -141,7 +148,7 @@ export class QuestionnaireService {
     });
     if (!rows.length) errors.push('Berkas kosong');
     if (save && !errors.length) {
-      if (uploads.size) {
+      if (uploads.size && !process.env.POSTGREST_URL) {
         const bucket = await this.supabase.storage.getBucket('exam-question-images');
         if (bucket.error || !bucket.data) {
           const created = await this.supabase.storage.createBucket('exam-question-images', {
@@ -159,14 +166,22 @@ export class QuestionnaireService {
       const uploaded: string[] = [];
       try {
         for (const [path, image] of uploads) {
-          const result = await this.supabase.storage.from('exam-question-images').upload(path,image.buffer,{contentType:image.contentType,upsert:false});
-          if (result.error && !/already exists|duplicate/i.test(result.error.message)) throw result.error;
-          if (!result.error) uploaded.push(path);
+          if (process.env.POSTGREST_URL) {
+            const destination = this.imagePath(path);
+            await mkdir(resolve(destination, '..'), { recursive: true, mode: 0o700 });
+            try { await writeFile(destination, image.buffer, { flag: 'wx', mode: 0o600 }); uploaded.push(path); }
+            catch (error: any) { if (error.code !== 'EEXIST') throw error; }
+          } else {
+            const result = await this.supabase.storage.from('exam-question-images').upload(path,image.buffer,{contentType:image.contentType,upsert:false});
+            if (result.error && !/already exists|duplicate/i.test(result.error.message)) throw result.error;
+            if (!result.error) uploaded.push(path);
+          }
         }
         const {error} = await this.supabase.from('questionnaires').upsert(rows,{onConflict:'id',ignoreDuplicates:true});
         if (error) throw error;
       } catch (error: any) {
-        if (uploaded.length) await this.supabase.storage.from('exam-question-images').remove(uploaded);
+        if (process.env.POSTGREST_URL) await Promise.all(uploaded.map(path => rm(this.imagePath(path), { force: true })));
+        else if (uploaded.length) await this.supabase.storage.from('exam-question-images').remove(uploaded);
         throw new InternalServerErrorException(error.message);
       }
     }
@@ -193,6 +208,10 @@ export class QuestionnaireService {
       if (!assigned) throw new ForbiddenException('Anda tidak memiliki akses ke gambar soal ini');
     } else {
       await this.assertCanManageExam(question.exam_id,user);
+    }
+    if (process.env.POSTGREST_URL) {
+      try { return {buffer:await readFile(this.imagePath(`${questionId}/${name}`)),contentType:name.endsWith('.png')?'image/png':'image/jpeg'}; }
+      catch (error: any) { if (error.code === 'ENOENT') throw new NotFoundException('Gambar tidak ditemukan'); throw error; }
     }
     const {data, error: downloadError} = await this.supabase.storage.from('exam-question-images').download(`${questionId}/${name}`);
     if (downloadError || !data) throw new NotFoundException('Gambar tidak ditemukan');
