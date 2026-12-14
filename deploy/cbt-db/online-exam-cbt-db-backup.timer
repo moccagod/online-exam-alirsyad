@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily local CBT backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Jakarta
+Persistent=true
+Unit=online-exam-cbt-db-backup.service
+
+[Install]
+WantedBy=timers.target

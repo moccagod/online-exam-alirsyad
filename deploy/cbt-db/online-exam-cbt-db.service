@@ -1,0 +1,13 @@
+[Unit]
+Description=Isolated CBT PostgreSQL and PostgREST pod
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/podman pod start online-exam-cbt-db
+ExecStop=/usr/bin/podman pod stop online-exam-cbt-db
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+[Unit]
+Description=Local CBT database and image backup
+Requires=online-exam-cbt-db.service
+After=online-exam-cbt-db.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash /root/cbt-db-migration/backup.sh
